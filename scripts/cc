@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Colour-checker rig CLI. Prints JSON; errors print {"error": ...} and exit 1.
+
+  cc info
+  cc light [--xgain N --xsamples N --no-auto] [--raw]
+  cc measure [--gain N --atime N --astep N --xgain N --xsamples N --no-auto]
+  cc flicker [--samples N] [--rate HZ | --sample-time N] [--gain N --no-auto]
+             [--single] [--raw]
+
+light reports lux, chromaticity and CCT from the TCS3530, with the range each
+value could take given how much one unit may differ from the datasheet.
+measure prints raw counts from both sensors.
+flicker takes two captures at different sample rates and marks each peak as
+confirmed (same frequency in both) or not; --single skips the second one.
+
+Sensor address: $CC_SENSOR_HOST.
+"""
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from cc.sensor import SensorError  # noqa: E402
+
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="cc")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("info")
+
+    li = sub.add_parser("light")
+    li.add_argument("--xgain", type=int)
+    li.add_argument("--xsamples", type=int)
+    li.add_argument("--no-auto", action="store_true")
+    li.add_argument("--raw", action="store_true", help="include the raw reading")
+
+    m = sub.add_parser("measure")
+    for name in ("gain", "atime", "astep", "xgain", "xsamples"):
+        m.add_argument(f"--{name}", type=int)
+    m.add_argument("--no-auto", action="store_true")
+
+    f = sub.add_parser("flicker")
+    f.add_argument("--samples", type=int)
+    rate = f.add_mutually_exclusive_group()
+    rate.add_argument("--rate", type=float, help="sample rate in Hz, 352..13585")
+    rate.add_argument("--sample-time", type=int)
+    f.add_argument("--gain", type=int)
+    f.add_argument("--no-auto", action="store_true")
+    f.add_argument("--single", action="store_true", help="one capture, no confirmation")
+    f.add_argument("--raw", action="store_true", help="include the samples")
+    args = ap.parse_args()
+
+    from cc import rig
+
+    auto = False if getattr(args, "no_auto", False) else None
+    if args.cmd == "info":
+        out = rig.info()
+    elif args.cmd == "light":
+        out = rig.measure(xgain=args.xgain, xsamples=args.xsamples, auto=auto,
+                          include_raw=args.raw)
+    elif args.cmd == "measure":
+        out = rig.raw(gain=args.gain, atime=args.atime, astep=args.astep, xgain=args.xgain,
+                      xsamples=args.xsamples, auto=auto)
+    else:
+        out = rig.measure_flicker(rate_hz=args.rate, sample_time=args.sample_time,
+                                  samples=args.samples, gain=args.gain, auto=auto,
+                                  single=args.single, include_samples=args.raw)
+    json.dump(out, sys.stdout, indent=2)
+    print()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (SensorError, ValueError) as e:
+        print(json.dumps({"error": str(e)}))
+        sys.exit(1)

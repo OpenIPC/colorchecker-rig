@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+# raw measurement logs
+runs/
+# vendor datasheets: fetch them yourself, see NOTICE.md
+docs/datasheets/*.pdf

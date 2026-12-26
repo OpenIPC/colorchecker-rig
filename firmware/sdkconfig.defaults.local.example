@@ -1,0 +1,6 @@
+# Copy to sdkconfig.defaults.local, fill in, then delete sdkconfig and rebuild.
+CONFIG_CC_WIFI_SSID="your-ssid"
+CONFIG_CC_WIFI_PASSWORD="your-password"
+# Optional: required as an X-CC-Token header on OTA, register writes, reboot
+# and sleep. Without it anything on the network can reflash the node.
+CONFIG_CC_API_TOKEN=""

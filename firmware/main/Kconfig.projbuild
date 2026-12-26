@@ -1,0 +1,39 @@
+menu "Colour-checker sensor node"
+
+    config CC_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+        help
+            Leave empty to run without Wi-Fi (serial bring-up only).
+
+    config CC_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+
+    config CC_API_TOKEN
+        string "Token for state-changing requests"
+        default ""
+        help
+            When set, POST /ota, POST /reg, POST /reboot and POST /sleep
+            must carry this value in an X-CC-Token header. Empty: no token
+            is asked for, so anything that can reach the node can reflash
+            it. At most 127 characters. Put it in sdkconfig.defaults.local,
+            not in a tracked file.
+
+    config CC_HOSTNAME
+        string "DHCP hostname"
+        default "sensor-01"
+
+    config CC_I2C_SDA
+        int "I2C SDA GPIO"
+        default 8
+
+    config CC_I2C_SCL
+        int "I2C SCL GPIO"
+        default 9
+
+    config CC_I2C_HZ
+        int "I2C clock (Hz)"
+        default 400000
+
+endmenu
