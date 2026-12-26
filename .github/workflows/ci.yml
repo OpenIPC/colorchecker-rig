@@ -19,6 +19,16 @@ jobs:
       - run: pip install numpy scipy
       - run: python -m unittest discover -s tests -t .
 
+  firmware-logic:
+    # Parts of the firmware that use only the C library, run on the host.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/main
+          firmware/main/access.c firmware/test/test_access.c -o test_access
+      - run: ./test_access
+
   firmware:
     runs-on: ubuntu-latest
     steps:

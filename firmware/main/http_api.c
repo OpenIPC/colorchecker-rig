@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "cJSON.h"
+#include "access.h"
 #include "esp_app_desc.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -46,37 +47,27 @@ static esp_err_t send_error(httpd_req_t *req, const char *status, const char *ms
 
 /* Gate for every request that changes the node: OTA, register writes, reboot
  * and sleep. Returns true when the request may proceed; otherwise the error
- * response has been sent.
- *
- * A browser attaches an Origin header to any POST that a web page makes to
- * another site, also when the page cannot read the answer. Our own clients
- * (the host library, curl) never send one, so such requests are refused:
- * a page open in a browser on the same network cannot drive the node.
- *
- * If a token is configured, the X-CC-Token header must match it. */
+ * response has been sent. The decision itself is in access.c. */
 static bool may_change(httpd_req_t *req)
 {
-    if (httpd_req_get_hdr_value_len(req, "Origin") > 0) {
+    char token[ACCESS_TOKEN_MAX + 1];
+    const char *presented = NULL;
+    size_t len = httpd_req_get_hdr_value_len(req, "X-CC-Token");
+    if (len > 0 && len <= ACCESS_TOKEN_MAX &&
+        httpd_req_get_hdr_value_str(req, "X-CC-Token", token, sizeof token) == ESP_OK)
+        presented = token;
+
+    switch (access_check(httpd_req_get_hdr_value_len(req, "Origin") > 0,
+                         CONFIG_CC_API_TOKEN, presented)) {
+    case ACCESS_OK:
+        return true;
+    case ACCESS_CROSS_SITE:
         send_error(req, "403 Forbidden", "requests from web pages are not accepted");
         return false;
-    }
-    const char *want = CONFIG_CC_API_TOKEN;
-    size_t want_len = strlen(want);
-    if (want_len == 0) return true;
-
-    char got[128] = { 0 };
-    size_t got_len = httpd_req_get_hdr_value_len(req, "X-CC-Token");
-    bool ok = got_len == want_len && got_len < sizeof got &&
-              httpd_req_get_hdr_value_str(req, "X-CC-Token", got, sizeof got) == ESP_OK;
-    /* Compare every byte whatever the outcome, so timing tells nothing. */
-    unsigned char diff = 0;
-    for (size_t i = 0; i < want_len; i++)
-        diff |= (unsigned char)want[i] ^ (unsigned char)got[i < sizeof got ? i : 0];
-    if (!ok || diff) {
+    default:
         send_error(req, "401 Unauthorized", "missing or wrong X-CC-Token header");
         return false;
     }
-    return true;
 }
 
 static bool query_str(httpd_req_t *req, const char *key, char *out, size_t outlen)
