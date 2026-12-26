@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "color-checker": {
+      "command": "uv",
+      "args": ["run", "--quiet", "--with", "mcp", "--with", "numpy", "python", "-m", "cc.mcp_server"]
+    }
+  }
+}
