@@ -10,6 +10,16 @@ menu "Colour-checker sensor node"
         string "Wi-Fi password"
         default ""
 
+    config CC_API_TOKEN
+        string "Token for state-changing requests"
+        default ""
+        help
+            When set, POST /ota, POST /reg, POST /reboot and POST /sleep
+            must carry this value in an X-CC-Token header. Empty: no token
+            is asked for, so anything that can reach the node can reflash
+            it. At most 127 characters. Put it in sdkconfig.defaults.local,
+            not in a tracked file.
+
     config CC_HOSTNAME
         string "DHCP hostname"
         default "sensor-01"

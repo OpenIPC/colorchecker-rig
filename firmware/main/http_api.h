@@ -18,7 +18,11 @@
  *   POST /reboot
  *   POST /sleep[?ms=]                  deep sleep for 1..60 s (default 10), then boots afresh
  *
- * There is no authentication: the node is meant for a trusted lab LAN.
+ * The four POST requests change the node. They are refused when they carry
+ * an Origin header (a web page in a browser made them), and, if
+ * CONFIG_CC_API_TOKEN is set, unless an X-CC-Token header matches it. With no
+ * token set, anything that can reach the node can reflash it: keep it on a
+ * network you trust. GET requests are never authenticated.
  */
 esp_err_t http_api_start(void);
 

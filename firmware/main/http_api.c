@@ -44,6 +44,41 @@ static esp_err_t send_error(httpd_req_t *req, const char *status, const char *ms
     return send_json(req, root);
 }
 
+/* Gate for every request that changes the node: OTA, register writes, reboot
+ * and sleep. Returns true when the request may proceed; otherwise the error
+ * response has been sent.
+ *
+ * A browser attaches an Origin header to any POST that a web page makes to
+ * another site, also when the page cannot read the answer. Our own clients
+ * (the host library, curl) never send one, so such requests are refused:
+ * a page open in a browser on the same network cannot drive the node.
+ *
+ * If a token is configured, the X-CC-Token header must match it. */
+static bool may_change(httpd_req_t *req)
+{
+    if (httpd_req_get_hdr_value_len(req, "Origin") > 0) {
+        send_error(req, "403 Forbidden", "requests from web pages are not accepted");
+        return false;
+    }
+    const char *want = CONFIG_CC_API_TOKEN;
+    size_t want_len = strlen(want);
+    if (want_len == 0) return true;
+
+    char got[128] = { 0 };
+    size_t got_len = httpd_req_get_hdr_value_len(req, "X-CC-Token");
+    bool ok = got_len == want_len && got_len < sizeof got &&
+              httpd_req_get_hdr_value_str(req, "X-CC-Token", got, sizeof got) == ESP_OK;
+    /* Compare every byte whatever the outcome, so timing tells nothing. */
+    unsigned char diff = 0;
+    for (size_t i = 0; i < want_len; i++)
+        diff |= (unsigned char)want[i] ^ (unsigned char)got[i < sizeof got ? i : 0];
+    if (!ok || diff) {
+        send_error(req, "401 Unauthorized", "missing or wrong X-CC-Token header");
+        return false;
+    }
+    return true;
+}
+
 static bool query_str(httpd_req_t *req, const char *key, char *out, size_t outlen)
 {
     size_t qlen = httpd_req_get_url_query_len(req);
@@ -345,6 +380,7 @@ static esp_err_t reg_get(httpd_req_t *req)
 
 static esp_err_t reg_post(httpd_req_t *req)
 {
+    if (!may_change(req)) return ESP_OK;
     long addr, reg;
     char hex[2 * REG_WRITE_MAX + 1];
     if (!reg_target(req, &addr, &reg))
@@ -378,6 +414,7 @@ static void reboot_task(void *arg)
 
 static esp_err_t reboot_post(httpd_req_t *req)
 {
+    if (!may_change(req)) return ESP_OK;
     cJSON *root = cJSON_CreateObject();
     cJSON_AddBoolToObject(root, "rebooting", true);
     esp_err_t err = send_json(req, root);
@@ -398,6 +435,7 @@ static void sleep_task(void *arg)
  * their state, so the TCS3530 board's LEDs stay off. */
 static esp_err_t sleep_post(httpd_req_t *req)
 {
+    if (!may_change(req)) return ESP_OK;
     long ms = 10000;
     query_long(req, "ms", &ms);
     if (ms < 1000 || ms > 60000)
@@ -411,6 +449,7 @@ static esp_err_t sleep_post(httpd_req_t *req)
 
 static esp_err_t ota_post(httpd_req_t *req)
 {
+    if (!may_change(req)) return ESP_OK;
     const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
     if (!part) return send_error(req, "500 Internal Server Error", "no OTA partition");
     if (req->content_len == 0 || req->content_len > part->size)

@@ -97,6 +97,8 @@ def ambient_at(t, before, after):
 
 def main():
     bulbs = sys.argv[1:] or ["bulb-01", "bulb-02", "bulb-03"]
+    # Before any light is switched: the results must have somewhere to go.
+    os.makedirs(os.path.join(ROOT, "runs"), exist_ok=True)
     initial = {b: switches.light_status(b) for b in bulbs}
     rows = []
     try:
@@ -153,9 +155,15 @@ def main():
     print(f"{'bulb':8s} {'set K':>6s} {'dim%':>4s} {'lux':>7s} {'CCT':>6s} {'err%':>6s} "
           f"{'Duv':>8s} {'x':>7s} {'y':>7s} {'amb lux':>7s} {'spread%':>7s}")
     for r in rows:
-        err = 100 * (r["cct_k"] / r["nominal_k"] - 1)
+        # A dim step against strong leftover light can land outside the range
+        # where a colour temperature exists.
+        if r["cct_k"] is None:
+            cct, err, duv = f"{'-':>6s}", f"{'-':>6s}", f"{'-':>8s}"
+        else:
+            cct, duv = f"{r['cct_k']:6.0f}", f"{r['duv']:+8.4f}"
+            err = f"{100 * (r['cct_k'] / r['nominal_k'] - 1):+6.1f}"
         print(f"{r['bulb']:8s} {r['nominal_k']:6d} {r['dimmer_pct']:4d} {r['lux']:7.2f} "
-              f"{r['cct_k']:6.0f} {err:+6.1f} {r['duv']:+8.4f} {r['x']:7.4f} {r['y']:7.4f} "
+              f"{cct} {err} {duv} {r['x']:7.4f} {r['y']:7.4f} "
               f"{r['ambient_lux']:7.2f} {r['lux_spread_pct']:7.2f}")
     print("raw readings:", os.path.relpath(path, ROOT))
 

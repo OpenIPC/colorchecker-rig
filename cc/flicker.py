@@ -115,16 +115,46 @@ def analyze(samples, rate_hz, fullscale=None, max_peaks=5, integrating=False):
     return out
 
 
+ALIAS_ORDERS = 4  # how many multiples of the sample rate to consider
+
+
+def alias_collision(freq, rate_a, rate_b, tol, orders=ALIAS_ORDERS):
+    """A frequency above both captures' ranges that would show up at `freq`
+    in a capture at `rate_a` and also in one at `rate_b`, or None.
+
+    A tone at F appears at |F - k * rate| for the nearest multiple k. Two
+    rates usually put it at two different places, which is how the second
+    capture exposes an alias. They agree when F is as far above a multiple of
+    one rate as it is below a multiple of the other: with 4000 and 3258 Hz, a
+    3629 Hz tone lands on 371 Hz in both.
+    """
+    top = max(rate_a, rate_b) / 2
+    best = None
+    for ka in range(orders + 1):
+        for kb in range(orders + 1):
+            for sa in (1, -1):
+                for sb in (1, -1):
+                    fa, fb = ka * rate_a + sa * freq, kb * rate_b + sb * freq
+                    if fa > top and abs(fa - fb) <= tol and (best is None or fa < best):
+                        best = fa
+    return best
+
+
 def confirm(primary, second):
     """Marks each peak of `primary` by whether `second`, a capture of the same
     light at a different sample rate, shows it at the same frequency.
 
     Adds "confirmed" to every peak:
-      True   seen at the same frequency in both: real, and not an alias
+      True   seen at the same frequency in both, and no faster tone could
+             alias onto that frequency at both rates: real
       False  missing from the second capture: an alias of something faster,
              an artefact of the sensor, or too weak to rise above the second
              capture's noise
-      None   above the second capture's range, so it could not be checked
+      None   could not be decided: either above the second capture's range,
+             or seen in both but at a frequency where one faster tone would
+             alias to the same place at both rates. The second case also
+             sets "possible_alias_of_hz" to that faster frequency; a capture
+             at a third rate settles it (see `settle`).
     Returns `primary`, with "confirmed_hz" set to the strongest confirmed
     frequency (or None).
     """
@@ -132,10 +162,45 @@ def confirm(primary, second):
     limit = second["max_frequency_hz"] - 3 * second["resolution_hz"]
     for peak in primary["peaks"]:
         f = peak["frequency_hz"]
+        peak.pop("possible_alias_of_hz", None)
         if f > limit:
             peak["confirmed"] = None
+        elif not any(abs(f - q["frequency_hz"]) <= tol for q in second["peaks"]):
+            peak["confirmed"] = False
         else:
-            peak["confirmed"] = any(abs(f - q["frequency_hz"]) <= tol for q in second["peaks"])
+            clash = alias_collision(f, primary["rate_hz"], second["rate_hz"], tol)
+            peak["confirmed"] = None if clash else True
+            if clash:
+                peak["possible_alias_of_hz"] = clash
+    return _set_confirmed_hz(primary)
+
+
+def settle(primary, third):
+    """Decides the peaks `confirm` left open as possible aliases, using
+    `third`: another capture of the same light at a third sample rate.
+
+    Such a peak becomes confirmed when the third capture shows it at the same
+    frequency and no faster tone could alias there at the first and third
+    rates too; it becomes False when the third capture does not show it.
+    """
+    tol = 2 * (primary["resolution_hz"] + third["resolution_hz"])
+    limit = third["max_frequency_hz"] - 3 * third["resolution_hz"]
+    for peak in primary["peaks"]:
+        if "possible_alias_of_hz" not in peak:
+            continue
+        f = peak["frequency_hz"]
+        if f > limit:
+            continue
+        if not any(abs(f - q["frequency_hz"]) <= tol for q in third["peaks"]):
+            peak["confirmed"] = False
+            del peak["possible_alias_of_hz"]
+        elif not alias_collision(f, primary["rate_hz"], third["rate_hz"], tol):
+            peak["confirmed"] = True
+            del peak["possible_alias_of_hz"]
+    return _set_confirmed_hz(primary)
+
+
+def _set_confirmed_hz(primary):
     real = [p for p in primary["peaks"] if p["confirmed"]]
     primary["confirmed_hz"] = real[0]["frequency_hz"] if real else None
     return primary

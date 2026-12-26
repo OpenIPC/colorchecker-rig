@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from cc.flicker import analyze, confirm
+from cc.flicker import alias_collision, analyze, confirm, settle
 
 RATE = 4000.0
 N = 2048
@@ -88,6 +88,38 @@ class FlickerTest(unittest.TestCase):
         a = analyze(tone(1900, 0.05), RATE)
         b = analyze(tone(1900, 0.05, rate=3200.0), 3200.0)
         self.assertIsNone(confirm(a, b)["peaks"][0]["confirmed"])
+
+    def test_alias_landing_on_the_same_frequency_at_both_rates(self):
+        # 3629 Hz is 371 Hz below 4000 and 371 Hz above 3258: both captures
+        # show a 371 Hz peak although nothing flickers at 371 Hz.
+        def capture(rate, freq):
+            return analyze(tone(freq, 0.05, rate=rate), rate)
+
+        a, b = capture(4000.0, 3629.0), capture(3258.0, 3629.0)
+        r = confirm(a, b)
+        peak = r["peaks"][0]
+        self.assertAlmostEqual(peak["frequency_hz"], 371, delta=1)
+        self.assertIsNone(peak["confirmed"])
+        self.assertAlmostEqual(peak["possible_alias_of_hz"], 3629, delta=5)
+        self.assertIsNone(r["confirmed_hz"])
+        # A third rate puts the alias somewhere else, which settles it.
+        r = settle(r, capture(2837.0, 3629.0))
+        self.assertIs(r["peaks"][0]["confirmed"], False)
+        self.assertNotIn("possible_alias_of_hz", r["peaks"][0])
+
+    def test_real_flicker_at_a_collision_frequency_is_settled_as_real(self):
+        def capture(rate):
+            return analyze(tone(371.0, 0.05, rate=rate), rate)
+
+        r = confirm(capture(4000.0), capture(3258.0))
+        self.assertIsNone(r["peaks"][0]["confirmed"])
+        r = settle(r, capture(2837.0))
+        self.assertIs(r["peaks"][0]["confirmed"], True)
+        self.assertAlmostEqual(r["confirmed_hz"], 371, delta=1)
+
+    def test_alias_collision_only_at_special_frequencies(self):
+        self.assertIsNone(alias_collision(100.0, 4000.0, 3258.0, 7.0))
+        self.assertAlmostEqual(alias_collision(371.0, 4000.0, 3258.0, 7.0), 3629.0, delta=7)
 
     def test_rejects_useless_input(self):
         with self.assertRaises(ValueError):

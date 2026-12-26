@@ -48,6 +48,7 @@ The extractors read `docs/datasheets/*.pdf`, which is not tracked. Sources: TCS3
 - **`GET /reg` and `POST /reg` expose raw I2C registers.** New driver features are worked out against the real chip with `tools/reg.py` first, then moved into firmware. Both drivers were built this way; the datasheets alone were not enough.
 - **Host library (`cc/`):** `sensor.py` is the HTTP client (stdlib only, bypasses the proxy). `color.py` turns TCS3530 counts into lux/xy/CCT. `flicker.py` analyses flicker captures. `spectrum.py` reconstructs a spectrum from TCS3448 bands (simulated data only so far). `rig.py` holds the user-level operations.
 - **Front-ends are thin.** `scripts/cc` and `cc/mcp_server.py` both call `cc/rig.py`, so they behave the same. The MCP docstrings are what agents read: when a tool's meaning, ranges or caveats change, update them.
+- **State-changing requests are gated** by `may_change()` in `http_api.c`: refused with an `Origin` header (a web page made them), and checked against `CONFIG_CC_API_TOKEN` when that is set. Any new POST handler must call it first.
 - **OTA has rollback.** A new image is only kept once it gets an IP address; otherwise the bootloader returns to the previous one. Changing `partitions.csv` needs a USB flash.
 
 ## How the colour numbers are derived

@@ -47,7 +47,8 @@ are reported with the range allowed by the datasheet's unit-to-unit limits.
    ```
 
    Later updates go over Wi-Fi:
-   `curl -X POST --data-binary @build/cc-sensor.bin http://<node>/ota`.
+   `curl -X POST --data-binary @build/cc-sensor.bin http://<node>/ota`
+   (add `-H "X-CC-Token: <token>"` if you set one, see below).
 3. **Housing:** print the six parts in [`hardware/housing/`](hardware/housing/README.md),
    cut a 42 x 26 mm piece of 0.5 mm PTFE sheet for the diffuser, close with
    six M3 x 12 screws.
@@ -85,7 +86,13 @@ For agents there is an MCP server over stdio (`.mcp.json` starts it with
 | `POST /ota` | flash the firmware image in the request body, reboot into it |
 | `POST /reboot`, `POST /sleep` | restart; deep sleep for 1 to 60 s |
 
-There is no authentication: keep the node on a network you trust.
+Reading is open to anyone who can reach the node. The four `POST` requests
+change it, so they are refused when a web page in a browser sends them (any
+request with an `Origin` header), and you can require a token for them: set
+`CONFIG_CC_API_TOKEN` in `firmware/sdkconfig.defaults.local`, then send it as
+an `X-CC-Token` header (`tools/reg.py` takes it from `CC_SENSOR_TOKEN`).
+Without a token, anything on the network can reflash the node: keep it on a
+network you trust either way, since the token travels in clear text.
 
 ## Things worth knowing before you start
 

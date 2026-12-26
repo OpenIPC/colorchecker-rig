@@ -47,7 +47,9 @@ def measure_flicker(sensor=None, rate_hz=None, sample_time=None, samples=None, g
     """Flicker frequencies and strength of the light at the sensor.
 
     Takes two captures at different sample rates unless single=True, and marks
-    each peak "confirmed" when both show it at the same frequency.
+    each peak "confirmed" when both show it at the same frequency. A peak at
+    one of the few frequencies where a faster tone would alias to the same
+    place at both rates gets a third capture at another rate to settle it.
     """
     sensor = sensor or Sensor()
     if rate_hz is not None:
@@ -74,4 +76,13 @@ def measure_flicker(sensor=None, rate_hz=None, sample_time=None, samples=None, g
         out["valid"] = out["valid"] and check["valid"]
         out["second_capture"] = {"rate_hz": check["rate_hz"], "valid": check["valid"],
                                  "peaks": check["peaks"]}
+        if any("possible_alias_of_hz" in p for p in out["peaks"]):
+            third = round(clocks * 1.41) - 1
+            if third > SAMPLE_TIME_MAX:
+                third = round(clocks / 1.41) - 1
+            extra = capture(third)
+            flicker.settle(out, extra)
+            out["valid"] = out["valid"] and extra["valid"]
+            out["third_capture"] = {"rate_hz": extra["rate_hz"], "valid": extra["valid"],
+                                    "peaks": extra["peaks"]}
     return out
